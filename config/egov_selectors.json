@@ -23,7 +23,7 @@
     "rows": "#tb_vbdi_cmu > tbody > tr:has(> td:nth-child(10))",
     "empty": ".content-wrapper .tab-content :text-matches('không (có|tìm thấy) (dữ liệu|văn bản|kết quả)|tìm thấy +0 +kết quả', 'i')",
     "pager": ".content-wrapper .tab-content .container",
-    "current": ".pagination .active, [aria-current=page]",
+    "current": ".pagination > li.active, [aria-current=page]",
     "next": ".pagination > li:not(.disabled) > a, a[rel=next], button:not([disabled])",
     "loading": ".loading:visible, .blockUI.blockOverlay:visible, .box:has(#tu_ngay) .overlay:visible",
     "columns": {

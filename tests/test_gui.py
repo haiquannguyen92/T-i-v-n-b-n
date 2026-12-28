@@ -24,6 +24,15 @@ def test_gui(tmp_path, monkeypatch):
         out.quick()
         assert list(out.queries())[0].end == "29/02/2024"
         incoming = w.filters["vbden"]
+        incoming.year.setValue(2026)
+        assert incoming.book.count()==3
+        incoming.book.setCurrentIndex(2)
+        assert next(incoming.queries()).book=="SỔ VĂN BẢN ĐẾN 2026_1"
+        incoming.year.setValue(2025)
+        assert next(incoming.queries()).book=="Tất cả"
+        incoming.set_books(2025,["Tất cả","Sổ bổ sung"])
+        incoming.book.setCurrentIndex(1)
+        assert next(incoming.queries()).book=="Sổ bổ sung"
         incoming.mode.setCurrentIndex(1)
         incoming.numbers.setText("5, 7; 5")
         qs = list(incoming.queries())
@@ -37,11 +46,14 @@ def test_gui(tmp_path, monkeypatch):
             time.sleep(.03)
         assert "Không có dữ liệu" in w.logs.toPlainText()
         assert w.download_mode.currentIndex()==0
+        assert w.parallel.value()==3 and w.parallel.maximum()==3
+        w.parallel.setValue(2)
         w.download_mode.setCurrentIndex(1)
         submitted=[]
         monkeypatch.setattr(w,"submit",lambda *args:submitted.append(args))
         w.start_job(False)
         assert submitted[0][0]=="start" and submitted[0][-1] is True
+        assert submitted[0][-2]==2
     finally:
         w.close()
         assert w.worker.wait(5000)

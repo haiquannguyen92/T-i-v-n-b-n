@@ -12,7 +12,7 @@ dom_snapshot_*.json
 *.zip
 
 build/
-dist/
+dist*/
 *.spec
 *.exe
 .buildtools/

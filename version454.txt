@@ -1,0 +1,2 @@
+VSVersionInfo(ffi=FixedFileInfo(filevers=(4,5,4,0),prodvers=(4,5,4,0),mask=63,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('040904B0',[StringStruct('FileDescription','Lưu trữ văn bản eGov Phú Thọ'),StringStruct('FileVersion','4.5.4'),StringStruct('ProductVersion','4.5.4'),StringStruct('ProductName','Lưu trữ văn bản eGov Phú Thọ'),StringStruct('OriginalFilename','eGov-PhuTho-4.5.4-x64.exe')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])
+

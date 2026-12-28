@@ -103,6 +103,12 @@ class Engine:
                         except Exception as exc:
                             if stage and stage.exists():
                                 quarantine(self.state.home, q.kind, stage)
+                            page_tab = getattr(adapter, "page", None)
+                            if page_tab is not None and page_tab.is_closed():
+                                raise Paused("Tab tra cứu đã đóng. Mở lại trình duyệt rồi bấm Tiếp tục.") from None
+                            if hasattr(adapter, "restore_list"):
+                                self.log(f"Chưa tải đủ {doc.number} • {reason(exc)}")
+                                adapter.restore_list(q, page, rows)
                             notes.append(reason(exc))
                             status, count = ERROR, 0
                     message = " • ".join(notes)

@@ -798,6 +798,8 @@ def test_incoming_filters(arrivals):
 
 def test_incoming_wrong_detail(arrivals,monkeypatch):
     tab,adapter,srv,db,root,engine = arrivals
+    # Không có biểu tượng cột 4, phải kiểm tra danh tính trước khi tải từ chi tiết.
+    monkeypatch.setitem(adapter.s,"open",".missing-icon")
     monkeypatch.setitem(adapter.s["detail_tab"],"number",".form-group > label:text-is('Ngày đến:') + span")
     job = db.begin(root,[replace(IN,last=1)])
     report = engine.run(job).read_text("utf-8-sig")

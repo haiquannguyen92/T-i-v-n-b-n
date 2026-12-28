@@ -1,9 +1,11 @@
 import re
 import time
+from collections import deque
 from playwright.sync_api import Error, TimeoutError
 
 from src.core.model import Document, LoginRequired, Problem, clean, parse
 from src.core.storage import complete
+from .pdf_save import PreviewGuard, pdf_tab, preview_link, save_pdf
 
 
 class Adapter:
@@ -29,16 +31,24 @@ class Adapter:
         value = link.evaluate(r"""anchor => {
             const nameLike = s => s && /\.[^\s.]{1,15}$/u.test(s.trim());
             const tableRow = anchor.closest('tr');
-            const scope = anchor.closest('span') || tableRow;
-            if(scope) {
+            const full = s => nameLike(s) && !s.includes('…') && !s.includes('...');
+            for(const scope of [anchor.closest('span'), tableRow]) {
+                if(!scope) continue;
                 const names = [...scope.querySelectorAll('a')]
-                    .filter(a => a !== anchor && !a.querySelector('i') && nameLike(a.innerText))
-                    .map(a => a.innerText.trim());
+                    .filter(a => a !== anchor && !a.querySelector('i.fa-download'))
+                    .map(a => [a.innerText,a.title,a.getAttribute('data-original-title')]
+                        .find(full)?.trim()).filter(Boolean);
                 if(names.length === 1) return names[0];
+                if(tableRow && scope===tableRow && tableRow.cells.length===3) {
+                    const cell = tableRow.cells[1];
+                    for(const s of [cell.title,cell.innerText]) {
+                        if(full(s) && !s.trim().includes('\n')) return s.trim();
+                    }
+                }
             }
             for (const value of [anchor.getAttribute('download'), anchor.innerText,
                                  anchor.getAttribute('title')]) {
-                if(nameLike(value)) return value.trim();
+                if(full(value)) return value.trim();
             }
             return '';
         }""")
@@ -159,8 +169,7 @@ class Adapter:
             files.first.wait_for(state="attached")
             main = files.all() + self.extras(detail, q)
             expected = len(main)
-            for link in main:
-                self.fetch(link, stage)
+            self.fetch_many(main,stage)
             if doc.related:
                 summaries = detail.locator(self.s["summary"]).all()
                 if not summaries:
@@ -180,8 +189,7 @@ class Adapter:
                     if not links:
                         raise Problem("Thiếu tệp trong popup liên quan")
                     expected += len(links)
-                    for link in links:
-                        self.fetch(link, stage)
+                    self.fetch_many(links,stage)
                     popup.locator(self.s["close_popup"]).click()
                     popup.wait_for(state="hidden")
             self.auth()
@@ -201,7 +209,65 @@ class Adapter:
                 except Error:
                     self.log("Không đóng được cửa sổ chi tiết")
 
+    def start_download(self, link, seconds, opened, guard):
+        # Chỉ nghe tab mẹ và tab con do chính thao tác tải mở ra.
+        downloads = []
+        def accepted(download):
+            downloads.append(download)
+
+        def popup(tab):
+            tab.on("download", accepted)
+
+        self.page.on("download", accepted)
+        self.page.on("popup", popup)
+        try:
+            deadline = time.monotonic() + min(seconds, 60)
+            link.click(timeout=min(self.cfg["ui_timeout_ms"], seconds*1000))
+            preview_since = None
+            while not downloads:
+                if guard and guard.current():
+                    raise TimeoutError("Đã nhận liên kết xem PDF")
+                if guard and self.page.url != guard.origin and not link.count():
+                    raise Problem("Tab tải đã rời bảng tệp khi mở PDF")
+                if opened and pdf_tab(opened,self.page.url):
+                    preview_since = preview_since or time.monotonic()
+                    if time.monotonic()-preview_since >= .6:
+                        raise TimeoutError("Edge mở trình xem PDF")
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Chưa nhận sự kiện tải tệp")
+                self.page.wait_for_timeout(100)
+            return downloads[0]
+        finally:
+            self.page.remove_listener("download", accepted)
+            self.page.remove_listener("popup", popup)
+            for tab in opened:
+                tab.remove_listener("download", accepted)
+
     def fetch(self, link, stage):
+        self.fetch_many([link],stage)
+
+    def fetch_many(self, links, stage, label=""):
+        # Edge bắt đầu truyền ngay khi phát download. Mỗi lần chỉ bấm một nút
+        # để sự kiện khớp đúng tệp. Các lượt truyền có thể chạy đồng thời.
+        limit = max(1,min(3,int(self.cfg.get("parallel",3))))
+        pending = deque()
+        try:
+            for index,link in enumerate(links,1):
+                if len(pending) >= limit:
+                    next(pending.popleft(),None)
+                if label:
+                    action = "Kiểm tra" if self.supplement is not None else "Đang tải"
+                    self.log(f"{action} {label} {index}/{len(links)}")
+                task = self._transfer(link,stage,limit>1)
+                if next(task,False):
+                    pending.append(task)
+            while pending:
+                next(pending.popleft(),None)
+        finally:
+            for task in pending:
+                task.close()
+
+    def _transfer(self, link, stage, defer):
         remote = None
         if self.supplement is not None:
             remote = self.remote_name(link)
@@ -211,29 +277,52 @@ class Adapter:
             self.log(f"Tải bổ sung • {remote}")
         seconds = float(self.cfg["timeout_seconds"])
         retries = int(self.cfg["retries"])
+        label = remote
+        if label is None:
+            try:
+                label = self.remote_name(link)
+            except Problem:
+                pass
         for attempt in range(retries + 1):
             self.auth()
+            opened = []
+            guard = PreviewGuard(self.page) if not label or label.lower().endswith(".pdf") else None
+            track = opened.append
+            self.page.on("popup", track)
+            tracking = True
             download = path = None
             try:
                 start = time.monotonic()
-                with self.page.expect_download(timeout=seconds*1000) as event:
-                    link.click(timeout=min(self.cfg["ui_timeout_ms"], seconds*1000))
-                download = event.value
+                download = self.start_download(link, seconds, opened, guard)
                 name = remote or clean(download.suggested_filename)
-                if (stage / name).exists():
-                    raise Problem("Hai tệp trong cùng văn bản trùng tên • " + name)
-                path = stage / name
-                # expect_download chỉ đợi sự kiện bắt đầu. Hủy truyền trên chính
+                # Sự kiện tải chỉ báo bắt đầu. Hủy truyền trên chính
                 # vòng lặp của Playwright khi save_as đang chờ dữ liệu.
                 loop = download._loop
                 remaining = seconds - (time.monotonic()-start)
                 timer = loop.call_later(max(0, remaining),
                                         lambda: loop.create_task(download._impl_obj.cancel()))
                 try:
+                    if defer and not opened and attempt == 0:
+                        self.page.remove_listener("popup",track)
+                        tracking = False
+                        if guard:
+                            guard.close(self.log)
+                            guard = None
+                        try:
+                            yield True
+                        except GeneratorExit:
+                            try:
+                                download.cancel()
+                            except Error:
+                                pass
+                            raise
+                    if (stage / name).exists():
+                        raise Problem("Hai tệp trong cùng văn bản trùng tên • " + name)
+                    path = stage / name
                     download.save_as(path)
                 finally:
                     timer.cancel()
-                if time.monotonic()-start > seconds:
+                if not defer and time.monotonic()-start > seconds:
                     raise Problem("Quá thời gian tải tệp")
                 if not complete(path):
                     raise Problem("Tệp 0 byte hoặc chưa hoàn chỉnh")
@@ -246,15 +335,55 @@ class Adapter:
                 return
             except (Error, OSError, Problem) as exc:
                 self.auth()
+                if guard and self.page.url != guard.origin and not link.count():
+                    raise Problem("Tab tải đã rời bảng tệp khi mở PDF") from None
+                if not (path is None and isinstance(exc, Problem)) and (
+                        not label or label.lower().endswith(".pdf")):
+                    if not tracking:
+                        self.page.on("popup",track)
+                        tracking = True
+                    if not guard:
+                        guard = PreviewGuard(self.page)
+                    try:
+                        url = guard.current() or pdf_tab(opened,guard.origin)
+                        if not url and label:
+                            if not link.count():
+                                raise Problem("Nút tải đã biến mất khỏi bảng tệp")
+                            url = preview_link(self.page,link,label,opened,min(seconds,8),guard)
+                        if url:
+                            if path is not None:
+                                path.unlink(missing_ok=True)
+                            self.log("Nút tải không trả tệp • Đang lưu từ bản xem PDF")
+                            saved = save_pdf(self.page,url,label,stage,seconds)
+                            self.log("Đã lưu PDF gốc • " + saved)
+                            return
+                    except (Error,OSError,Problem) as fallback:
+                        self.auth()
+                        if not link.count():
+                            raise Problem("Không còn bảng tệp sau khi mở bản xem PDF") from None
+                        detail = str(fallback) if isinstance(fallback,Problem) else type(fallback).__name__
+                        self.log("Chưa lưu được bản xem PDF • " + detail)
+                        if attempt >= retries:
+                            raise Problem("Lưu PDF dự phòng thất bại • " + detail) from None
                 if attempt >= retries or (path is None and isinstance(exc, Problem)):
                     if isinstance(exc, Problem):
                         raise
                     raise Problem(f"Tải tệp thất bại sau {attempt+1} lần ({type(exc).__name__})") from None
                 if path is not None:
                     path.unlink(missing_ok=True)
-                self.log(f"Thử tải lại tệp {attempt+1}/{retries}")
+                self.log(f"Thử tải lại tệp {attempt+1}/{retries} • {type(exc).__name__}")
                 self.page.wait_for_timeout(min(5000, 500 * (attempt+1)))
             finally:
+                if tracking:
+                    self.page.remove_listener("popup", track)
+                if guard:
+                    guard.close(self.log)
+                for tab in opened:
+                    try:
+                        if not tab.is_closed():
+                            tab.close()
+                    except Error:
+                        self.log("Không đóng được tab phụ của tệp")
                 if download is not None:
                     try:
                         download.delete()

@@ -58,7 +58,16 @@ class Filters(QWidget):
         self.year = spin(1900, 2200, now.year())
         self.month = spin(1, 12, now.month())
         self.mode = combo("Khoảng ngày", "Danh sách số")
-        self.book = QLineEdit("Tất cả")
+        if kind == "vbden":
+            self.book = combo()
+            self.book.setEditable(True)
+            self.book.setInsertPolicy(QComboBox.NoInsert)
+            self.year.valueChanged.connect(self.reset_books)
+            self.reset_books(self.year.value())
+            self.refresh = QPushButton("Lấy sổ từ eGov")
+            self.refresh.setToolTip("Đăng nhập rồi lấy danh sách sổ đến của năm đã chọn")
+        else:
+            self.book = QLineEdit("Tất cả")
         self.field = combo("Ngày đến", "Ngày ban hành")
         self.field.setCurrentIndex(int(kind == "vbdi" or cfg["default_date"] == "issued"))
         self.extra = QCheckBox("Tải tệp phụ / ý kiến xử lý")
@@ -73,7 +82,10 @@ class Filters(QWidget):
         self.numbers.setPlaceholderText("Ví dụ  123, 124, 157")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14,12,14,12)
-        layout.addLayout(line(self.mode, "Năm", self.year, "Sổ văn bản", self.book))
+        top = line(self.mode, "Năm", self.year, "Sổ văn bản", self.book)
+        if kind == "vbden":
+            top.addWidget(self.refresh)
+        layout.addLayout(top)
         stack = QStackedWidget()
         dates, numbers = QWidget(), QWidget()
         dates.setLayout(line("Từ ngày", self.start, "Đến ngày", self.end, None,
@@ -94,6 +106,22 @@ class Filters(QWidget):
             self.extra.hide()
         layout.addLayout(pages)
 
+    def reset_books(self, year):
+        books = ["Tất cả", f"SỔ VĂN BẢN ĐẾN {year}"]
+        if year == 2026:
+            books.append("SỔ VĂN BẢN ĐẾN 2026_1")
+        self.book.clear()
+        self.book.addItems(books)
+
+    def set_books(self, year, books):
+        if year != self.year.value():
+            return
+        selected = self.book.currentText()
+        self.book.clear()
+        self.book.addItems(list(dict.fromkeys(["Tất cả"] + books)))
+        if selected in books:
+            self.book.setCurrentText(selected)
+
     def quick(self, whole=False):
         y, m = self.year.value(), self.month.value()
         self.start.setDate(QDate(y, 1 if whole else m, 1))
@@ -108,9 +136,10 @@ class Filters(QWidget):
             numbers = list(dict.fromkeys(filter(None, re.split(r"[\s,;]+", self.numbers.text()))))
             if not numbers:
                 raise Problem(f"{LABEL[self.kind]} • Hãy nhập số cần tra cứu")
+        book = self.book.currentText() if self.kind == "vbden" else self.book.text()
         for number in numbers:
             q = Query(self.kind, self.year.value(), "" if number else self.start.text(),
-                      "" if number else self.end.text(), self.book.text().strip() or "Tất cả",
+                      "" if number else self.end.text(), book.strip() or "Tất cả",
                       self.date_field(), number, self.first.value(), self.last.value(),
                       self.extra.isChecked())
             q.validate()
@@ -156,9 +185,12 @@ class Window(QMainWindow):
         self.open_btn = button("1   Mở trình duyệt", lambda: self.submit("open", self.kinds()[0]))
         self.start_btn = button("2   Bắt đầu tải", lambda: self.start_job(False), True)
         self.pause_btn = button("Tạm dừng", self.pause)
-        self.resume_btn = button("Tiếp tục", lambda: self.submit("resume"))
+        self.parallel = spin(1,3,3)
+        self.parallel.setToolTip("Số tệp tải đồng thời trong một nhóm, tối đa 3")
+        self.resume_btn = button("Tiếp tục", lambda: self.submit("resume",self.parallel.value()))
         self.retry_btn = button("Tải lại các mục lỗi", lambda: self.start_job(True))
-        main.addLayout(line(self.open_btn,self.start_btn,self.pause_btn,self.resume_btn,None,self.retry_btn))
+        main.addLayout(line(self.open_btn,self.start_btn,self.pause_btn,self.resume_btn,None,
+                            "Tệp cùng lúc",self.parallel,self.retry_btn))
         self.progress = QProgressBar()
         self.progress.setFormat("Chờ bắt đầu")
         self.progress.setValue(0)
@@ -180,6 +212,9 @@ class Window(QMainWindow):
         main.addWidget(self.logs,1)
         self.append("Đăng nhập thủ công trong trình duyệt. Không cung cấp mật khẩu cho phần mềm.")
         self.worker.log.connect(self.append)
+        incoming = self.filters["vbden"]
+        self.worker.books.connect(incoming.set_books)
+        incoming.refresh.clicked.connect(lambda: self.submit("books",incoming.year.value()))
         self.worker.alert.connect(self.alert)
         self.worker.status.connect(self.status.setText)
         self.worker.progress.connect(self.progress_update)
@@ -223,7 +258,7 @@ class Window(QMainWindow):
             root = self.root.text().strip()
             args = self.kinds() if retry else [q for k in self.kinds() for q in self.filters[k].queries()]
             remember(self.filters["vbden"].date_field(),root)
-            self.submit("retry" if retry else "start",root,args,self.download_mode.currentIndex()==1)
+            self.submit("retry" if retry else "start",root,args,self.parallel.value(),self.download_mode.currentIndex()==1)
         except (Problem,OSError) as exc:
             self.alert(str(exc))
 
@@ -242,6 +277,7 @@ class Window(QMainWindow):
 
     def submit(self, action, *args):
         self.busy = True
+        self.parallel.setEnabled(False)
         for w in (self.options,self.audit_btn,self.open_btn,self.start_btn,self.resume_btn,self.retry_btn):
             w.setEnabled(False)
         self.pause_btn.setEnabled(action in ("start","retry","resume"))
@@ -258,11 +294,13 @@ class Window(QMainWindow):
 
     def ready(self, online, pending):
         self.busy, self.pending = False, pending
+        self.parallel.setEnabled(True)
         for w in (self.options,self.audit_btn,self.open_btn):
             w.setEnabled(True)
         self.pause_btn.setEnabled(False)
         self.resume_btn.setEnabled(online and pending)
         self.start_btn.setEnabled(online)
+        self.filters["vbden"].refresh.setEnabled(online)
         self.retry_btn.setEnabled(online)
         if pending and not online:
             self.status.setText("Có phiên dở • Mở trình duyệt để tiếp tục")

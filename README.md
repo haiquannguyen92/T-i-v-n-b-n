@@ -1,21 +1,47 @@
 # Lưu trữ văn bản eGov Phú Thọ
 
-**[Tải bản Windows 64-bit v4.5.1](https://github.com/haiquannguyen92/T-i-v-n-b-n/releases/tag/v4.5.1)**
+**[Tải EXE Windows x64 v4.6.0](https://github.com/haiquannguyen92/T-i-v-n-b-n/releases/download/v4.6.0/eGov-PhuTho-4.6.0-x64.exe)** · [Ghi chú phát hành](https://github.com/haiquannguyen92/T-i-v-n-b-n/releases/tag/v4.6.0)
 
-Chọn tệp EXE trong mục Assets, mở trên Windows 10 hoặc 11 có Microsoft Edge. Chọn lại thư mục lưu nếu máy không có ổ H. Bản EXE chạy độc lập, chưa ký số. Đây là công cụ hỗ trợ lưu trữ dành cho người dùng đã có quyền truy cập eGov.
+Bản EXE chạy trên Windows 10/11 x64 có Microsoft Edge, không cần cài Python. Tệp chưa ký số. Chọn thư mục lưu có quyền ghi trên máy trước khi tải.
 
-### Đóng gói lại trên Windows
+Ứng dụng Windows 10/11 dùng Python 3.11+, PySide6, Playwright và SQLite. Hỗ trợ VB đi, VB đến hoặc cả hai lần lượt trong cùng phiên đăng nhập.
 
-Dùng Python 3.12 x64 trong môi trường ảo, tại thư mục gốc của dự án.
+## Bản 4.6.0 • Chọn sổ đến và tải từ cột 4
+
+**Tệp cùng lúc** cho phép chọn từ 1 đến 3, mặc định 3. Áp dụng cho cả VB đi và VB đến, kể cả khi tải bổ sung, tiếp tục hoặc tải lại mục lỗi. Phần mềm lần lượt kích hoạt từng nút tải để xác định đúng tệp. Edge có thể truyền đồng thời tối đa 3 tệp trong cùng một nhóm. Tệp nhỏ có thể đã tải xong trước khi Edge báo bắt đầu. Tab xem PDF riêng được xử lý từng tab. Các văn bản vẫn được duyệt tuần tự, giữ nguyên quy tắc chỉ lưu sau khi đủ tệp.
+
+1. Chọn **Chỉ Văn bản đến** và năm tra cứu. Chọn **Tất cả** hoặc tên sổ trong danh sách. Có thể nhập tên sổ khác. Sau khi đăng nhập, bấm **Lấy sổ từ eGov** để cập nhật danh sách theo năm và quyền của tài khoản. Đổi năm sẽ đưa lựa chọn về **Tất cả**.
+2. Tệp chính được mở từ biểu tượng ở cột 4 trước. Khi một PDF mở trong tab riêng, phần mềm thử nút tải trên thanh công cụ. Nếu Edge ẩn nút, phần mềm lưu PDF gốc từ liên kết của trình xem, sau đó đóng riêng tab PDF. Tên được lấy từ đường dẫn PDF, bỏ tham số truy cập.
+3. Nếu cột 4 mở bảng nhiều tệp, phần mềm tải theo từng dòng như trước. Nếu cần tệp phụ hoặc văn bản liên quan, phần mềm mở Trích yếu và chỉ tải phần còn lại. Xem cảnh báo trong báo cáo nếu thiếu tên tệp phụ. Trích yếu cũng là cách dự phòng khi không mở được cột 4.
+4. Để thử một số đến, chọn **Danh sách số**, nhập số cần tìm và bấm **Bắt đầu tải**. Chọn **Kiểm tra và tải bổ sung** để tránh lưu lại tệp đã có.
+
+## Bản 4.5.4 • Giữ bảng tra cứu khi mở PDF
+
+Khi nút tải mở đường dẫn xem PDF của eGov ngay trên tab đang dùng, phần mềm giữ nguyên bảng tệp và lấy bản PDF theo liên kết đó. Phần mềm cũng nhận biết khung xem PDF trong hộp thoại. Nếu mất bảng sau lỗi, phần mềm tra lại với bộ lọc cũ và đối chiếu danh sách trên đúng trang trước khi tiếp tục. Nếu danh sách thay đổi, phiên tải sẽ tạm dừng.
+
+Khi một tệp không tải được, phần mềm vẫn ghi lỗi cho cả văn bản và giữ tệp tạm trong failed_staging. Dùng chế độ **Kiểm tra và tải bổ sung** với đúng thư mục gốc để thử lại. Không chạy đồng thời với bản cũ.
+
+## Bản 4.5.3 • Lưu từ trình xem PDF
+
+Khi nút tải mở tab PDF hoặc tải lỗi, phần mềm thử lưu tệp gốc từ liên kết xem của cùng dòng bằng phiên Edge đang dùng. Áp dụng cho cả VB đến và VB đi, kể cả khi tải bổ sung. Không cần bấm biểu tượng đĩa mềm. Nhật ký ghi “Đã lưu PDF gốc” khi lưu thành công vào thư mục tạm. Xem kết quả của cả văn bản để biết tệp đã được chuyển vào thư mục đích hay chưa.
+
+Phần mềm chỉ chấp nhận PDF có dấu hiệu đầu và cuối tệp hợp lệ. Nếu địa chỉ xem hết hạn, không có liên kết PDF phù hợp hoặc máy chủ chỉ trả một phần dữ liệu, phần mềm không coi bản xem đó là tệp đã tải đủ. Phần mềm giữ nguyên tên tệp đã đối chiếu, thư mục lưu và quy tắc tự đóng tab phụ.
+
+## Bản 4.5.2 • Tự đóng tab tải tệp
+
+- Tự đóng tab phụ phát sinh từ nút tải, kể cả khi tải lỗi. Giữ tab tra cứu, các tab mở sẵn và hồ sơ đăng nhập. Nếu tab tra cứu bị đóng giữa lúc tải, mở lại trình duyệt và chọn **Tiếp tục**.
+- Khi chưa mở được bảng tệp VB đến, đổi giữa Trích yếu và biểu tượng ở cột 4. Nếu thông tin văn bản không khớp, dừng xử lý dòng đó. Nếu chỉ lấy được tệp chính, xem cảnh báo trong báo cáo và kiểm tra lại tệp liên quan.
+- Đọc thêm tên đầy đủ từ chú thích trên bảng. Khi không xác định được tên, chế độ bổ sung vẫn báo lỗi để tránh tải trùng.
+- Chờ ổ đích cập nhật dung lượng sau khi ghi. Nếu vẫn thiếu dữ liệu, xem thông báo tên tệp và kiểm tra kết nối ổ đồng bộ.
+
+Để xử lý lỗi của phiên trước, dùng cùng tài khoản Windows, thư mục gốc và trường ngày. Chọn **Kiểm tra và tải bổ sung** và tải lại các văn bản lỗi. Nếu cần rà soát cả các dòng chỉ có cảnh báo, chạy lại theo khoảng ngày. Đóng phiên cũ trước khi mở EXE mới. Bản Windows x64 cần Microsoft Edge và không cần cài Python.
+
+Đóng gói từ mã nguồn trên Windows với Python 3.12 x64 trong môi trường ảo
 
 ```powershell
 python -m pip install -r requirements.txt PyInstaller==6.22.3
-python -m PyInstaller --onefile --windowed --noupx --clean --name eGov-PhuTho-4.5.1-x64 --version-file version451.txt --add-data "config/egov_selectors.json;config" --collect-all playwright --exclude-module pytest --exclude-module tkinter --log-level WARN desktop451.py
+python -m PyInstaller --onefile --windowed --noupx --name eGov-PhuTho-4.6.0-x64 --version-file version460.txt --add-data "config/egov_selectors.json;config" --collect-all playwright --exclude-module pytest --exclude-module tkinter desktop451.py
 ```
-
-Tệp EXE nằm trong thư mục `dist`. Tham số `--self-test` kiểm tra khởi động, giao diện và tải tệp mẫu qua Edge bằng hồ sơ tạm. Mã thoát 0 cho biết kiểm tra thành công.
-
-Ứng dụng Windows 10/11 dùng Python 3.11+, PySide6, Playwright và SQLite. Hỗ trợ VB đi, VB đến hoặc cả hai lần lượt trong cùng phiên đăng nhập.
 
 ## Bản 4.5.1 • Sửa chuyển trang VB đến
 

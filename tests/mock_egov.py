@@ -59,6 +59,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        if url.path.startswith(("/preview/", "/api/file/read-file/view/")):
+            data = self.server.preview
+            self.send_response(200)
+            self.send_header("Content-Type","application/pdf")
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if url.path.startswith("/file/"):
             _, _, num, flag, name = url.path.split("/")
             self.server.downloads.append((num, name))
@@ -70,9 +78,27 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/octet-stream")
             if flag == "large":
                 payload = b"X" * (1024 * 1024)
+            if flag == "parallel":
+                payload += b"x"*131072
             repeat = 50 if flag == "large" else 1
             self.send_header("Content-Length", str(len(payload)*repeat))
             self.end_headers()
+            if flag=="parallel":
+                with self.server.lock:
+                    self.server.active += 1
+                    self.server.peak = max(self.server.peak,self.server.active)
+                    if self.server.active >= self.server.goal:
+                        self.server.group.set()
+                try:
+                    self.wfile.write(payload[:65536])
+                    self.wfile.flush()
+                    self.server.group.wait(5)
+                    time.sleep(.35)
+                finally:
+                    with self.server.lock:
+                        self.server.active -= 1
+                self.wfile.write(payload[65536:])
+                return
             if flag == "slow":
                 time.sleep(3)
             try:
@@ -115,6 +141,9 @@ class Handler(BaseHTTPRequestHandler):
 def server():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     srv.values = {"vbdi": [], "vbden": []}
+    srv.active = srv.peak = 0
+    srv.lock = threading.Lock()
+    srv.group = threading.Event()
     srv.downloads, srv.searches, srv.size = [], [], 20
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()

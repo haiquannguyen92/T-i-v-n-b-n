@@ -1,5 +1,6 @@
 import os
 import shutil
+import time
 import tempfile
 import unicodedata
 from pathlib import Path
@@ -49,6 +50,30 @@ def staging(home, kind, number):
     return stage
 
 
+def wait_size(path, expected):
+    # Google Drive có thể trả lại kích thước cũ ngay sau khi đóng tệp.
+    for delay in (0, .1, .25, .5, 1, 2, 3):
+        if delay:
+            time.sleep(delay)
+        try:
+            info = path.stat()
+            if info.st_size == expected:
+                return info
+        except FileNotFoundError:
+            continue
+    raise Problem(f"Chưa xác nhận đủ {expected} byte trên ổ đích • {path.name}")
+
+
+def copy_checked(src, scratch):
+    size = src.stat().st_size
+    with src.open("rb") as source, scratch.open("xb") as target:
+        shutil.copyfileobj(source, target, 1024 * 1024)
+        target.flush()
+        if target.tell() != size:
+            raise Problem(f"Ghi thiếu dữ liệu • {src.name}")
+    wait_size(scratch, size)
+
+
 def publish(stage, dest, expected):
     files = list(stage.iterdir())
     if not expected or len(files) != expected or not all(map(complete, files)):
@@ -66,8 +91,7 @@ def publish(stage, dest, expected):
     tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=".egov-"))
     try:
         for f in files:
-            with f.open("rb") as src, (tmp / f.name).open("xb") as out:
-                shutil.copyfileobj(src, out, 1024 * 1024)
+            copy_checked(f, tmp / f.name)
         verify(tmp)
         # Chỉ gỡ thư mục trống. Giữ nguyên mọi tệp cũ, kể cả 0 byte.
         if dest.exists():
@@ -145,10 +169,7 @@ class Supplement:
             tmp = Path(folder)
             for src in files:
                 scratch = tmp / src.name
-                with src.open("rb") as source, scratch.open("xb") as target:
-                    shutil.copyfileobj(source, target, 1024 * 1024)
-                if scratch.stat().st_size != src.stat().st_size:
-                    raise Problem("Sao chép tệp bổ sung chưa hoàn chỉnh")
+                copy_checked(src, scratch)
             added = []
             try:
                 for src in files:
@@ -158,10 +179,9 @@ class Supplement:
                         scratch.rename(dst)
                     else:
                         os.link(scratch, dst)
-                    info = dst.stat()
-                    added.append((dst, info))
-                    if info.st_size != src.stat().st_size:
-                        raise Problem("Dung lượng tệp bổ sung không khớp")
+                    added.append((dst, dst.stat()))
+                    info = wait_size(dst, src.stat().st_size)
+                    added[-1] = (dst, info)
                 final = self.scan()
                 if any(key not in final or not complete(final[key]) for key in self.seen):
                     raise Problem("Thiếu tệp sau khi bổ sung")

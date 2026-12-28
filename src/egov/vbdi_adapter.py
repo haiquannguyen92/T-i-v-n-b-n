@@ -241,6 +241,25 @@ class CMUAdapter(Adapter):
             self.auth()
             raise
 
+    def restore_list(self, q, page, rows):
+        """Sau lỗi, chỉ tiếp tục nếu khôi phục được đúng danh sách ban đầu."""
+        self.auth()
+        if (self.loc("table").is_visible() and self.loc("rows").count()
+                and not self.loc("detail").is_visible() and not self.loc("preview").is_visible()):
+            try:
+                self.check_table()
+                return
+            except Problem:
+                pass
+        self.log(f"Khôi phục bảng tra cứu • Trang {page}")
+        self.search(q)
+        restored, _ = self.read(page)
+        if q.number:
+            restored = [d for d in restored if d.matches(q)]
+        if restored != rows:
+            raise Paused("Danh sách đã thay đổi sau khi khôi phục. Hãy kiểm tra lại bộ lọc.")
+        self.log(f"Đã đối chiếu lại danh sách trang {page}")
+
     def main_files(self, detail, stage):
         rows = detail.locator(self.s["file_rows"])
         rows.first.wait_for()
@@ -253,10 +272,7 @@ class CMUAdapter(Adapter):
             links.append(link)
         if not links:
             raise Problem("Bảng Văn bản không có tệp")
-        for index,link in enumerate(links,1):
-            action = "Kiểm tra" if self.supplement is not None else "Đang tải"
-            self.log(f"{action} tệp chính {index}/{len(links)}")
-            self.fetch(link,stage)
+        self.fetch_many(links,stage,"tệp chính")
         if rows.count() != len(links):
             raise Problem("Số tệp chính đã thay đổi trong khi tải")
         return len(links)
@@ -405,10 +421,7 @@ class VBDiAdapter(CMUAdapter):
                     "items=>items.filter(a=>a.innerText.trim() && !a.querySelector('i')).length")
                 if not expected or names != expected:
                     raise Problem(f"{label} • Số tên tệp và nút tải không khớp")
-                for i in range(expected):
-                    action = "Kiểm tra" if self.supplement is not None else "Đang tải"
-                    self.log(f"{label} • {action} tệp {i+1}/{expected}")
-                    child.fetch(links.nth(i),stage)
+                child.fetch_many(links.all(),stage,label)
                 total += expected
             if sum(links.count() for _,_,links in groups) != total:
                 raise Problem("Danh sách tệp trong tab chi tiết thay đổi khi đang tải")
@@ -433,8 +446,7 @@ class VBDiAdapter(CMUAdapter):
             links = popup.locator(self.s["related_files"]).all()
             if not links:
                 raise Problem("Thiếu nút tải trong Danh sách văn bản liên quan")
-            for link in links:
-                self.fetch(link,stage)
+            self.fetch_many(links,stage)
             popup.locator(self.s["close_popup"]).click()
             popup.wait_for(state="hidden")
             return None, len(links)

@@ -16,6 +16,7 @@ from src.settings import HOME
 
 
 class Worker(QThread):
+    books = Signal(int, list)
     log = Signal(str)
     progress = Signal(str, int, int, dict)
     ready = Signal(bool, bool)
@@ -110,12 +111,24 @@ class Worker(QThread):
             return
         if not self.online():
             raise Problem("Hãy mở trình duyệt trước")
+        if action == "books":
+            year = args[0]
+            try:
+                adapter = VBDenAdapter(self.page,self.cfg,self.log.emit)
+                self.page.goto(address(self.cfg,"vbden"),wait_until="domcontentloaded")
+                names = adapter.book_names(year)
+            except LoginRequired:
+                raise Problem("Hãy đăng nhập eGov rồi bấm Lấy sổ từ eGov.") from None
+            self.books.emit(year,names)
+            self.status.emit(f"Đã cập nhật sổ đến năm {year}")
+            return
         if action == "resume":
+            parallel = args[0] if args else 3
             job = self.state.pending()
             if not job:
                 raise Problem("Không có phiên đang dở")
         else:
-            root, queries, supplement = args
+            root, queries, parallel, supplement = args
             check_root(root)
             if action == "retry":
                 queries = self.state.retry(queries, root)
@@ -124,7 +137,9 @@ class Worker(QThread):
             job = self.state.begin(root, queries)
         for q in job["queries"]:
             address(self.cfg, q["kind"])
-        adapters = {cls.kind: cls(self.page, self.cfg, self.log.emit)
+        cfg = dict(self.cfg, parallel=max(1,min(3,int(parallel))))
+        self.log.emit(f"Tải đồng thời tối đa {cfg['parallel']} tệp")
+        adapters = {cls.kind: cls(self.page, cfg, self.log.emit)
                     for cls in (VBDiAdapter, VBDenAdapter)}
         adapters["vbdi"].on_guidance = self.status.emit
         for adapter in adapters.values():
